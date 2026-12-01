@@ -45,4 +45,11 @@ func main() {
 		res *= a.id
 	}
 	fmt.Printf("%+v\n", res)
+
+	fmt.Printf("%+v\n", top[len(top)-3:])
+	res = 1
+	for _, a := range top[len(top)-3:] {
+		res *= a.id
+	}
+	fmt.Printf("%+v\n", res)
 }
