@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 )
 
 type Waypoint int
@@ -47,7 +48,6 @@ func (r *Robot) GoTo(waypoint Waypoint) {
 	if r.waypoint == waypoint {
 		dist = 6
 	}
-	fmt.Printf("go from %s to %s -> %d\n", r.waypoint, waypoint, dist)
 	r.distance += dist
 	r.waypoint = waypoint
 }
@@ -58,11 +58,31 @@ func main() {
 		panic(err)
 	}
 	r := Robot{waypoint: Red}
+	var program []Waypoint
 	for _, i := range inst {
 		if i == '\n' {
 			continue
 		}
 		r.GoTo(waypoints[i])
+		program = append(program, waypoints[i])
 	}
 	fmt.Printf("%d\n", r.distance)
+
+	slices.SortFunc(program, func(a, b Waypoint) int {
+		da := distances[a]
+		db := distances[b]
+		if da == 0 {
+			da = 7
+		}
+		if db == 0 {
+			db = 7
+		}
+		return db - da
+	})
+	r = Robot{waypoint: Red}
+	for _, i := range program {
+		r.GoTo(i)
+	}
+	fmt.Printf("%d\n", r.distance)
+
 }
