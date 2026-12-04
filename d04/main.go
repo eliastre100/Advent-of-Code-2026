@@ -82,4 +82,8 @@ func main() {
 		count += len(seq)
 	}
 	println(count)
+
+	giant := NewBarcode(strings.Replace(string(data), "\n", "", -1))
+	seq := giant.PrintSequence()
+	println(len(seq))
 }
