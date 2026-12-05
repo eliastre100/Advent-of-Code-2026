@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"log"
 	"os"
 	"strconv"
@@ -44,8 +43,8 @@ func parseBtn(s string) Btn {
 	}
 }
 
-func searchCombination(microwave Microwave, btns []Btn, results map[int]interface{}, depth int) {
-	if depth == 3 {
+func searchCombination(microwave Microwave, btns []Btn, results map[int]interface{}, depth int, limitDepth bool) {
+	if limitDepth && depth >= 3 {
 		return
 	}
 
@@ -54,8 +53,15 @@ func searchCombination(microwave Microwave, btns []Btn, results map[int]interfac
 		if err := btn(&m); err != nil {
 			panic(err)
 		}
-		results[m.Value] = true
-		searchCombination(m, btns, results, depth+1)
+		if m.Value > 9999 {
+			continue
+		}
+		if _, ok := results[m.Value]; ok && !limitDepth {
+			continue
+		} else {
+			results[m.Value] = true
+			searchCombination(m, btns, results, depth+1, limitDepth)
+		}
 	}
 }
 
@@ -67,11 +73,21 @@ func main() {
 	data = []byte(strings.Replace(string(data), "\n", "", -1))
 
 	btns := Map(strings.Fields(string(data)), parseBtn)
-	results := make(map[int]interface{})
-	searchCombination(Microwave{}, btns, results, 0)
 
-	fmt.Printf("%v\n", results)
+	// Part 1
+	results := make(map[int]interface{})
+	searchCombination(Microwave{}, btns, results, 0, true)
+
 	res := 0
+	for k, _ := range results {
+		res += k
+	}
+	println(res)
+
+	results = make(map[int]interface{})
+	searchCombination(Microwave{}, btns, results, 0, false)
+
+	res = 0
 	for k, _ := range results {
 		res += k
 	}
