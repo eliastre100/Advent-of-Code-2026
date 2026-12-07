@@ -1,87 +1,98 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"maps"
+	"math"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
-
-type Localisator func() Position
 
 type Position struct {
 	X int
 	Y int
 }
-type Distance struct {
-	X    int
-	Y    int
-	From string
+
+type Equation struct {
+	Coeff map[string]int
+	Pos   Position
 }
 
-type Registry struct {
-	localisations map[string]*Localisation
-}
-
-func NewRegistry() *Registry {
-	return &Registry{
-		localisations: make(map[string]*Localisation),
+func (e Equation) Position() (Position, error) {
+	if !e.isSolved() {
+		return Position{}, errors.New(fmt.Sprint("not solved yet"))
 	}
+	coeffKeys := slices.Collect(maps.Keys(e.Coeff))
+	return Position{
+		X: e.Pos.X / e.Coeff[coeffKeys[0]],
+		Y: e.Pos.Y / e.Coeff[coeffKeys[0]],
+	}, nil
 }
 
-func (r *Registry) Register(name string, localisation *Localisation) {
-	r.localisations[name] = localisation
+func (e Equation) isSolved() bool {
+	return len(e.Coeff) == 1
 }
 
-func (r *Registry) Get(name string) *Localisation {
-	return r.localisations[name]
-}
-
-type Localisation struct {
-	Localisator Localisator
-	position    *Position
-}
-
-func (l *Localisation) Position() Position {
-	if l.position == nil {
-		p := l.Localisator()
-		l.position = &p
+func (e Equation) Scale(i int) Equation {
+	eq := Equation{
+		Coeff: make(map[string]int),
+		Pos: Position{
+			X: e.Pos.X * i,
+			Y: e.Pos.Y * i,
+		},
 	}
-	return *l.position
-}
-
-func knownPosition(v Position) Localisator {
-	return func() Position {
-		return v
+	for term, count := range e.Coeff {
+		eq.Coeff[term] = count * i
 	}
+	return eq
 }
 
-func distancePosition(registry *Registry, distance Distance) Localisator {
-	return func() Position {
-		o := registry.Get(distance.From).Position()
-		return Position{
-			X: o.X + distance.X,
-			Y: o.Y + distance.Y,
+func gcd(a, b int) int {
+	for b != 0 {
+		a, b = b, a%b
+	}
+	if a < 0 {
+		return -a
+	}
+	return a
+}
+
+func (e Equation) Simplify(o Equation, by string) Equation {
+	eCount, oCount := e.Coeff[by], o.Coeff[by]
+	if eCount == 0 || oCount == 0 {
+		return e
+	}
+	g := gcd(int(math.Abs(float64(eCount))), int(math.Abs(float64(oCount))))
+	e = e.Scale(oCount / g)
+	o = o.Scale(-(eCount / g))
+	n := Equation{
+		Coeff: make(map[string]int),
+		Pos: Position{
+			X: e.Pos.X + o.Pos.X,
+			Y: e.Pos.Y + o.Pos.Y,
+		},
+	}
+
+	for _, eq := range []Equation{e, o} {
+		for term, count := range eq.Coeff {
+			n.Coeff[term] += count
+			if n.Coeff[term] == 0 {
+				delete(n.Coeff, term)
+			}
 		}
 	}
+	return n
 }
 
-func betweenPosition(registry *Registry, bounds []string) Localisator {
-	return func() Position {
-		x := 0
-		y := 0
-		for _, bound := range bounds {
-			o := registry.Get(bound).Position()
-			x += o.X
-			y += o.Y
-		}
-		return Position{
-			X: x / len(bounds),
-			Y: y / len(bounds),
-		}
-	}
-}
+var (
+	exactPositionRegex, _    = regexp.Compile("(\\w+) is at (\\d+),(\\d+)")
+	distancePositionRegex, _ = regexp.Compile("(\\w+) is ([-+]-?\\d+),([-+]?\\d+) from (\\w+)")
+	betweenPositionRegex, _  = regexp.Compile("(\\w+) is between (\\w+) and (\\w+)")
+)
 
 func toI(str string) int {
 	v, err := strconv.Atoi(str)
@@ -91,54 +102,110 @@ func toI(str string) int {
 	return v
 }
 
-func toDistance(xStr string, yStr string, from string) Distance {
-	x := toI(xStr[1:])
-	if xStr[0] == '-' {
-		x = -x
+func Map[T, U any](slice []T, f func(T) U) []U {
+	result := make([]U, len(slice))
+	for i, v := range slice {
+		result[i] = f(v)
 	}
-	y := toI(yStr[1:])
-	if yStr[0] == '-' {
-		y = -y
-	}
-	return Distance{
-		X:    x,
-		Y:    y,
-		From: from,
-	}
+	return result
 }
 
-var (
-	exactPositionRegex, _    = regexp.Compile("(\\w+) is at (\\d+),(\\d+)")
-	distancePositionRegex, _ = regexp.Compile("(\\w+) is ([-+]-?\\d+),([-+]?\\d+) from (\\w+)")
-	betweenPositionRegex, _  = regexp.Compile("(\\w+) is between (\\w+) and (\\w+)")
-)
+func Solve(equations []Equation, needle string) (Position, error) {
+	eqMap := make(map[string][]*Equation)
+	for _, equation := range equations {
+		for term, _ := range equation.Coeff {
+			eqMap[term] = append(eqMap[term], &equation)
+		}
+	}
+
+	for _, eq := range eqMap[needle] {
+		if eq.isSolved() {
+			return eq.Position()
+		}
+	}
+
+	target := eqMap[needle][0]
+	simplifierTerm := ""
+	var simplifier *Equation
+	for term, _ := range target.Coeff {
+		if term != needle {
+			for _, eq := range eqMap[term] {
+				if eq != target {
+					simplifier = eq
+					break
+				}
+			}
+			simplifierTerm = term
+			break
+		}
+	}
+
+	if simplifier == nil {
+		return Position{}, errors.New("No simplifier found")
+	}
+
+	return Solve(Map(equations, func(eq Equation) Equation {
+		return eq.Simplify(*simplifier, simplifierTerm)
+	}), needle)
+}
 
 func main() {
 	data, err := os.ReadFile(os.Args[1])
 	if err != nil {
 		panic(err)
 	}
-	registry := NewRegistry()
+
+	var equations []Equation
 	for _, line := range strings.Split(string(data), "\n") {
 		if line == "" {
 			continue
 		}
 		if m := exactPositionRegex.FindStringSubmatch(line); m != nil {
-			registry.Register(m[1], &Localisation{
-				Localisator: knownPosition(Position{X: toI(m[2]), Y: toI(m[3])}),
+			equations = append(equations, Equation{
+				Coeff: map[string]int{
+					m[1]: 1,
+				},
+				Pos: Position{
+					X: toI(m[2]),
+					Y: toI(m[3]),
+				},
 			})
 		} else if m := distancePositionRegex.FindStringSubmatch(line); m != nil {
-			registry.Register(m[1], &Localisation{
-				Localisator: distancePosition(registry, toDistance(m[2], m[3], m[4])),
+			equations = append(equations, Equation{
+				Coeff: map[string]int{
+					m[1]: 1,
+					m[4]: -1,
+				},
+				Pos: Position{
+					X: toI(m[2]),
+					Y: toI(m[3]),
+				},
 			})
 		} else if m := betweenPositionRegex.FindStringSubmatch(line); m != nil {
-			registry.Register(m[1], &Localisation{
-				Localisator: betweenPosition(registry, []string{m[2], m[3]})})
+			equations = append(equations, Equation{
+				Coeff: map[string]int{
+					m[1]: 2,
+					m[2]: -1,
+					m[3]: -1,
+				},
+				Pos: Position{
+					X: 0,
+					Y: 0,
+				},
+			})
 		} else {
 			panic(fmt.Sprintf("unexpected line: %s", line))
 		}
 	}
 
-	pos := registry.Get("SHOVEL").Position()
-	fmt.Printf("%d,%d\n", pos.X, pos.Y)
+	shovel, err := Solve(equations, "SHOVEL")
+	if err != nil {
+		panic(err)
+	}
+	x, err := Solve(equations, "X")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("SHOVEL: %d,%d\n", shovel.X, shovel.Y)
+	fmt.Printf("X: %d,%d\n", x.X, x.Y)
 }

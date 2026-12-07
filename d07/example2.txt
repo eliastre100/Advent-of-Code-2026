@@ -1,0 +1,6 @@
+X is +0,+0 from TBC
+MJ is +0,+0 from TBC
+MT is between MJ and MP
+MT is at 1,1
+MP is at 3,3
+SHOVEL is at 0,0
