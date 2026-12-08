@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -18,10 +17,68 @@ func parse(data string) (string, int, int) {
 	return seedParts[1], start, passLen
 }
 
-func reverse(s string) string {
-	tmp := []rune(s)
-	slices.Reverse(tmp)
-	return string(tmp)
+func stepSizes(seedSize int, passwordEnd int) []int {
+	index := make([]int, 0)
+	size := seedSize
+	for i := 0; size < passwordEnd; i++ {
+		size += i
+		index = append(index, size)
+	}
+	return index
+}
+
+type Password struct {
+	Seed      string
+	Steps     int
+	V         []int
+	stepSizes []int
+}
+
+func NewPassword(seed string, start int, length int) *Password {
+	p := &Password{Seed: seed, Steps: 0, V: make([]int, 0, length)}
+	for i := 0; i < length; i++ {
+		p.V = append(p.V, start+i)
+	}
+	p.stepSizes = stepSizes(len(seed), start+length)
+	for l := len(seed); l < start-1+length; {
+		p.Steps++
+		l += p.Steps
+	}
+	return p
+}
+
+func (p *Password) isSolved() bool {
+	seedSize := len(p.Seed)
+	for _, n := range p.V {
+		if n-1 >= seedSize {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *Password) Solve() {
+	if p.isSolved() {
+		return
+	}
+	endStep := p.stepSizes[p.Steps] // stepSize is a size not an index
+	startStep := endStep - p.Steps
+	for i, v := range p.V {
+		if startStep < v {
+			p.V[i] = endStep - v + p.Steps
+		}
+	}
+	p.Steps -= 1
+	p.Solve()
+}
+
+func (p *Password) String() string {
+	str := make([]rune, 0)
+	seed := []rune(p.Seed)
+	for _, v := range p.V {
+		str = append(str, seed[v-1])
+	}
+	return string(str)
 }
 
 func main() {
@@ -29,12 +86,12 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-
 	seed, start, passLen := parse(string(data))
-	str := seed
-	for i := 1; len(str) < start+passLen; i++ {
-		str = str + reverse(str[i-1:i-1+i])
+	p1 := NewPassword(seed, start, passLen)
+	p2 := NewPassword(seed, start+100000000000000, passLen)
 
-	}
-	fmt.Printf("password: %s\n", str[start-1:start-1+passLen])
+	p1.Solve()
+	p2.Solve()
+	fmt.Printf("password1: %s\n", p1)
+	fmt.Printf("password2: %s\n", p2)
 }
