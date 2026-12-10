@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -10,78 +11,12 @@ type Position struct {
 	y int
 }
 
-type Map struct {
-	Robots    []*Position
-	Harbors   []Position
-	positions [][]bool
-}
-
-type Fifo[T any] struct {
-	elems []T
-}
-
-func NewFifo[T any]() *Fifo[T] {
-	return &Fifo[T]{[]T{}}
-}
-
-func (f *Fifo[T]) Push(x T) {
-	f.elems = append(f.elems, x)
-}
-
-func (f *Fifo[T]) Pop() (T, bool) {
-	if len(f.elems) == 0 {
-		var zero T
-		return zero, false
-	}
-	e := f.elems[len(f.elems)-1]
-	f.elems = f.elems[:len(f.elems)-1]
-	return e, true
-}
-
-func NewMap() *Map {
-	return &Map{
-		Robots:    []*Position{},
-		Harbors:   []Position{},
-		positions: [][]bool{},
-	}
-}
-
-func (m *Map) isAccessible(x int, y int) bool {
-	if y < 0 || y >= len(m.positions) || x < 0 || x >= len(m.positions[y]) {
-		return false
-	}
-	return m.positions[y][x]
-}
-
-func (m *Map) TimeToSafe() int {
-	total := 0
-	for _, pos := range m.Robots {
-		total += TimeToSafe(m, Position{pos.x, pos.y})
-	}
-	return total
-}
-
-func NewOverlay(width, height int) [][]int {
-	o := make([][]int, height)
-	for i := range o {
-		o[i] = make([]int, width)
-		for j := range o[i] {
-			o[i][j] = -1
-		}
-	}
-	return o
-}
-
-func ValueAt(o [][]int, x int, y int) int {
-	if y < 0 || y >= len(o) || x < 0 || x >= len(o[y]) {
-		return 0
-	}
-	return o[y][x]
-}
-
-type Candidate struct {
-	Distance int
-	Position Position
+/*
+func (m *Map) TimeToSafeBroadcast() int {
+	return TimeToSafe(m, m.Robots, func(m *Map, o *Overlay) int {
+		key := Candidate{Positions: m.Harbors}.Key()
+		return o.Get(key)
+	})
 }
 
 var neigbors = []struct {
@@ -92,45 +27,54 @@ var neigbors = []struct {
 	{1, 0},
 	{0, -1},
 	{0, 1},
-}
+}*/
 
 const MaxInt = int(^uint(0) >> 1)
 
-func TimeToSafe(m *Map, start Position) int {
-	o := NewOverlay(len(m.positions[0]), len(m.positions))
+/*
+func TimeToSafe(m *Map, start []Position, evaluator func(*Map, *Overlay) int) int {
+	o := NewOverlay()
 	fifo := NewFifo[Candidate]()
-	fifo.Push(Candidate{Distance: 0, Position: start})
+	fifo.Push(Candidate{Distance: 0, Positions: start})
 
 	for cand, ok := fifo.Pop(); ok; cand, ok = fifo.Pop() {
-		current := ValueAt(o, cand.Position.x, cand.Position.y)
-		if current == -1 || current > cand.Distance {
-			o[cand.Position.y][cand.Position.x] = cand.Distance
+		current := o.Get(cand.Key())
+		if current > cand.Distance {
+			o.Set(cand.Key(), cand.Distance)
+			if cand.isSafe(m) {
+				println("safe!")
+				return cand.Distance
+			}
 
 			for _, dir := range neigbors {
-				x := cand.Position.x + dir.x
-				y := cand.Position.y + dir.y
-				if m.isAccessible(x, y) {
-					fifo.Push(Candidate{
-						Distance: cand.Distance + 1,
-						Position: Position{
-							x: x,
-							y: y,
-						},
-					})
+				moved := false
+				var newPos []Position
+				for _, pos := range cand.Positions {
+					p := Position{pos.x + dir.x, pos.y + dir.y}
+					if m.isAccessible(p.x, p.y) {
+						newPos = append(newPos, p)
+						moved = true
+					} else {
+						newPos = append(newPos, pos)
+					}
+				}
+
+				if moved {
+					newCand := Candidate{
+						Distance:  cand.Distance + 1,
+						Positions: newPos,
+					}
+					newCandCurrentDistance := o.Get(newCand.Key())
+					if newCandCurrentDistance > newCand.Distance {
+						fifo.Push(newCand)
+					}
 				}
 			}
 		}
 	}
 
-	min := MaxInt
-	for _, harbor := range m.Harbors {
-		harborDistance := o[harbor.y][harbor.x]
-		if harborDistance < min && harborDistance != -1 {
-			min = harborDistance
-		}
-	}
-	return min
-}
+	return evaluator(m, o)
+}*/
 
 func extractMaps(data string) []*Map {
 	m := NewMap()
@@ -151,14 +95,64 @@ func extractMaps(data string) []*Map {
 				row = append(row, true)
 			}
 			if cell == '@' {
-				m.Robots = append(m.Robots, &Position{x: x, y: y})
+				m.Robots = append(m.Robots, Position{x: x, y: y})
 			} else if cell == 'S' {
 				m.Harbors = append(m.Harbors, Position{x: x, y: y})
 			}
 		}
 		m.positions = append(m.positions, row)
 	}
+	for _, m := range maps {
+		m.computeDistances()
+	}
 	return maps
+}
+
+func totalTimeRobots(m *Map) int {
+	total := 0
+	for _, robot := range m.Robots {
+		total += m.Distance(robot.x, robot.y)
+	}
+	return total
+}
+
+func timeBroadcast(m *Map) int {
+	wp := NewWeightedPool(func(candidate Candidate) int {
+		further := slices.MaxFunc(candidate.Positions, func(a, b Position) int {
+			return m.Distance(a.x, a.y) - m.Distance(b.x, b.y)
+		})
+		return m.Distance(further.x, further.y) + candidate.Distance
+	})
+	wp.Push(Candidate{Positions: m.Robots, Distance: 0})
+	o := NewOverlay()
+
+	for !wp.isEmpty() {
+		node := wp.Pop()
+
+		if m.isSafe(node.Positions) {
+			return node.Distance
+		}
+
+		for _, neighbor := range neighbors {
+			push := false
+			var nextPos []Position
+			for _, pos := range node.Positions {
+				if m.isAccessible(pos.x+neighbor.x, pos.y+neighbor.y) {
+					push = true
+					nextPos = append(nextPos, Position{pos.x + neighbor.x, pos.y + neighbor.y})
+				} else {
+					nextPos = append(nextPos, pos)
+				}
+			}
+
+			nextNode := Candidate{Distance: node.Distance + 1, Positions: nextPos}
+			if push && o.Get(nextNode.Key()) > nextNode.Distance {
+				o.Set(nextNode.Key(), nextNode.Distance)
+				wp.Push(nextNode)
+			}
+		}
+	}
+	return -1
 }
 
 func main() {
@@ -167,10 +161,17 @@ func main() {
 		panic(err)
 	}
 
-	total := 1
+	totalIndividual := 1
+	totalBroadcast := 1
 	maps := extractMaps(string(data))
 	for _, m := range maps {
-		total *= m.TimeToSafe()
+		println("start")
+		t := timeBroadcast(m)
+		totalIndividual *= totalTimeRobots(m)
+		totalBroadcast *= t
+		println(t)
+		println("ok")
 	}
-	println(total)
+	println(totalIndividual)
+	println(totalBroadcast)
 }
