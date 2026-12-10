@@ -125,9 +125,13 @@ func timeBroadcast(m *Map) int {
 	})
 	wp.Push(Candidate{Positions: m.Robots, Distance: 0})
 	o := NewOverlay()
+	o.Set(Candidate{Positions: m.Robots, Distance: 0}.Key(), 0)
 
 	for !wp.isEmpty() {
 		node := wp.Pop()
+		if node.Distance > o.Get(node.Key()) {
+			continue
+		}
 
 		if m.isSafe(node.Positions) {
 			return node.Distance
@@ -165,12 +169,9 @@ func main() {
 	totalBroadcast := 1
 	maps := extractMaps(string(data))
 	for _, m := range maps {
-		println("start")
 		t := timeBroadcast(m)
 		totalIndividual *= totalTimeRobots(m)
 		totalBroadcast *= t
-		println(t)
-		println("ok")
 	}
 	println(totalIndividual)
 	println(totalBroadcast)
