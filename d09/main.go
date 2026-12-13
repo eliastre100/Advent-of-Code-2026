@@ -15,4 +15,7 @@ func main() {
 	board.Fill()
 	fmt.Printf("%s\n", board)
 	fmt.Printf("time to partial print: %d\n", board.TimeToPrint())
+	board.Repair()
+	fmt.Printf("%s\n", board)
+	fmt.Printf("time to print: %d\n", board.TimeToPrint())
 }
